@@ -2,7 +2,8 @@ name: Build Caddy Docker Proxy
 
 on:
   schedule:
-    - cron: '23 4 * * *'
+    - cron: '23 4 * * 1-6'
+    - cron: '23 4 * * 0'
   workflow_dispatch:
   push:
     branches:
@@ -24,11 +25,15 @@ env:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Get latest stable versions
         env:
@@ -42,25 +47,20 @@ jobs:
 
           echo "CADDY_VERSION=${CADDY#v}" >> "$GITHUB_ENV"
           echo "PROXY_VERSION=${PROXY#v}" >> "$GITHUB_ENV"
+          echo "TAG=${CADDY#v}-proxy-${PROXY#v}" >> "$GITHUB_ENV"
 
           echo "Caddy: $CADDY"
           echo "Docker Proxy: $PROXY"
 
-      - name: Login to GHCR
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          echo "$GH_TOKEN" | docker login ghcr.io \
-            -u "${{ github.actor }}" --password-stdin
-
       - name: Check existing image
         id: check
+        env:
+          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          TAG="${CADDY_VERSION}-proxy-${PROXY_VERSION}"
-          echo "TAG=$TAG" >> "$GITHUB_ENV"
-
           if [[ "$GITHUB_EVENT_NAME" == "schedule" ]] && \
-             docker manifest inspect "$IMAGE:$TAG" >/dev/null 2>&1; then
+             [[ "$SCHEDULE" == "23 4 * * 1-6" ]] && \
+             docker manifest inspect "$IMAGE:$TAG" >/dev/null 2>&1 && \
+             docker manifest inspect "$IMAGE:latest" >/dev/null 2>&1; then
             echo "build=false" >> "$GITHUB_OUTPUT"
             echo "Image already exists."
           else
@@ -70,7 +70,7 @@ jobs:
       - name: Build image
         if: steps.check.outputs.build == 'true'
         run: |
-          docker build --pull \
+          docker build --pull --no-cache \
             --build-arg CADDY_VERSION="$CADDY_VERSION" \
             --build-arg PROXY_VERSION="$PROXY_VERSION" \
             -f Containerfile \
@@ -96,8 +96,58 @@ jobs:
           docker run --rm "$IMAGE:$TAG" \
             caddy docker-proxy --help
 
+      - name: Smoke test
+        if: steps.check.outputs.build == 'true'
+        run: |
+          trap 'docker rm -f caddy-test >/dev/null 2>&1 || true' EXIT
+
+          docker run -d \
+            --name caddy-test \
+            -p 127.0.0.1:18080:80 \
+            "$IMAGE:$TAG" \
+            caddy respond --listen :80 --body "OK"
+
+          if ! RESPONSE=$(curl -fsS \
+            --retry 10 \
+            --retry-connrefused \
+            --retry-delay 1 \
+            --max-time 5 \
+            http://127.0.0.1:18080/); then
+            docker logs caddy-test
+            exit 1
+          fi
+
+          [[ "$RESPONSE" == "OK" ]]
+
+          echo "Smoke test passed."
+
+      - name: Scan image with Trivy
+        if: steps.check.outputs.build == 'true'
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: ${{ env.IMAGE }}:${{ env.TAG }}
+          format: table
+          exit-code: '1'
+          ignore-unfixed: false
+          vuln-type: 'os,library'
+          severity: 'HIGH,CRITICAL'
+          scanners: vuln
+
+      - name: Login to GHCR
+        if: steps.check.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
       - name: Publish image
         if: steps.check.outputs.build == 'true'
         run: |
           docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
+
+      - name: Logout from GHCR
+        if: always() && steps.check.outputs.build == 'true'
+        run: docker logout ghcr.io

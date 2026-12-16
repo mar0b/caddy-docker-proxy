@@ -9,7 +9,7 @@ on:
     branches:
       - main
     paths:
-      - Containerfile
+      - Dockerfile
       - .github/workflows/build.yml
 
 permissions:
@@ -73,7 +73,7 @@ jobs:
           docker build --pull --no-cache \
             --build-arg CADDY_VERSION="$CADDY_VERSION" \
             --build-arg PROXY_VERSION="$PROXY_VERSION" \
-            -f Containerfile \
+            -f Dockerfile \
             -t "$IMAGE:$TAG" \
             -t "$IMAGE:latest" .
 

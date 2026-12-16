@@ -58,7 +58,7 @@ podman build \
   --build-arg CADDY_VERSION=2.11.9 \
   --build-arg PROXY_VERSION=2.13.1 \
   -t caddy-docker-proxy \
-  -f Containerfile .
+  -f Dockerfile .
 ```
 
 ## Upstream projects

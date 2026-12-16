@@ -1,6 +1,5 @@
 ARG CADDY_VERSION=2.11.9
 ARG PROXY_VERSION=2.13.1
-ARG ALPINE_VERSION=3.24
 
 # Stage 1: Build custom Caddy
 FROM docker.io/library/caddy:${CADDY_VERSION}-builder AS builder
@@ -12,7 +11,7 @@ RUN xcaddy build v${CADDY_VERSION} \
     --with github.com/lucaslorentz/caddy-docker-proxy/v2@v${PROXY_VERSION}
 
 # Stage 2: Minimal Alpine runtime
-FROM docker.io/library/alpine:${ALPINE_VERSION}
+FROM docker.io/library/alpine:3.25
 
 ARG CADDY_VERSION
 ARG PROXY_VERSION

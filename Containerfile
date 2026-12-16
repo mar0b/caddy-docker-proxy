@@ -23,7 +23,8 @@ LABEL org.opencontainers.image.description="Automatically updated Caddy Docker P
 LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.version="${CADDY_VERSION}-proxy-${PROXY_VERSION}"
 
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache \
         ca-certificates \
         curl \
         libcap \
